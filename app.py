@@ -2289,6 +2289,11 @@ else:
                             </div>
                             """ if notes else ""
 
+                            # Se aplana el HTML a una sola línea: si quedan líneas vacías o con sangría
+                            # de 4+ espacios, Markdown lo interpreta como bloque de código y lo muestra en crudo.
+                            box_series_reps = "".join(l.strip() for l in box_series_reps.splitlines())
+                            notas_html = "".join(l.strip() for l in notas_html.splitlines())
+
                             with st.container(border=True):
                                 col_txt, col_btn = st.columns([4, 1])
                                 with col_txt:
