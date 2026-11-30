@@ -330,6 +330,41 @@ def save_exercises(exercises_list):
     conn.update(spreadsheet=SHEET_URL, worksheet="ejercicios", data=pd.DataFrame(exercises_list, columns=exercise_columns))
     st.cache_data.clear()
 
+def multiselect_ejercicios(label, options, **kwargs):
+    """
+    multiselect para elegir ejercicios SIN la opción "Select all" del desplegable.
+    El parámetro select_all existe solo en Streamlit 1.63 o superior; si la versión
+    instalada es anterior, se usa el multiselect normal sin ese parámetro.
+    """
+    try:
+        return st.multiselect(label, options, select_all=False, **kwargs)
+    except TypeError:
+        return st.multiselect(label, options, **kwargs)
+
+def sync_ejercicios_desde_selector(sel_key, map_key, orden_key):
+    """
+    Se ejecuta SOLO cuando el usuario añade o quita ejercicios en el desplegable.
+    Traslada esa selección a la lista ordenada de ejercicios (orden_key), respetando
+    el orden que ya tenían y añadiendo los nuevos al final.
+    """
+    nombres = st.session_state.get(sel_key, [])
+    mapa = st.session_state.get(map_key, {})
+    ids_widget = [mapa[n] for n in nombres if n in mapa]
+    orden = st.session_state.get(orden_key, [])
+    st.session_state[orden_key] = [e for e in orden if e in ids_widget] + [e for e in ids_widget if e not in orden]
+
+def preparar_selector_ejercicios(ej_options, orden, sel_key, map_key):
+    """
+    Deja el estado del desplegable coherente con la lista ordenada ANTES de dibujarlo.
+    Así el desplegable mantiene siempre la misma identidad (clave fija) y no se
+    reinicia ni se cierra cada vez que se añade un ejercicio.
+    """
+    st.session_state[map_key] = dict(ej_options)
+    id_a_nombre = {v: k for k, v in ej_options.items()}
+    esperados = [id_a_nombre[e] for e in orden if e in id_a_nombre]
+    if st.session_state.get(sel_key) != esperados:
+        st.session_state[sel_key] = esperados
+
 def get_filtered_exercises(filtro, selected_ids):
     """Devuelve un diccionario de ejercicios { 'Nombre  ·  Categoría': id } filtrado.
        Asegura que los ejercicios ya seleccionados siempre aparezcan en la lista
@@ -769,15 +804,12 @@ if st.session_state.admin_mode:
             filtro_cat = st.selectbox("Filtrar por categoría:", MACRO_CATEGORIAS, key=filt_macro_key)
 
         ej_options_all = get_filtered_exercises(filtro_cat, st.session_state[f"edit_ses_{pl_id}_ejs"])
-        default_nombres = [k for k, v in ej_options_all.items() if v in st.session_state[f"edit_ses_{pl_id}_ejs"]]
-            
-        selected_names = st.multiselect("Buscador de ejercicios", options=list(ej_options_all.keys()), default=default_nombres, label_visibility="collapsed")
-        
-        nuevos_ids = [ej_options_all[n] for n in selected_names if n in ej_options_all]
-        st.session_state[f"edit_ses_{pl_id}_ejs"] = [e for e in st.session_state[f"edit_ses_{pl_id}_ejs"] if e in nuevos_ids]
-        for e in nuevos_ids:
-            if e not in st.session_state[f"edit_ses_{pl_id}_ejs"]:
-                st.session_state[f"edit_ses_{pl_id}_ejs"].append(e)
+        preparar_selector_ejercicios(ej_options_all, st.session_state[f"edit_ses_{pl_id}_ejs"], f"edit_ses_{pl_id}_ejs_sel", f"edit_ses_{pl_id}_ejs_map")
+        multiselect_ejercicios(
+            "Buscador de ejercicios", options=list(ej_options_all.keys()), key=f"edit_ses_{pl_id}_ejs_sel",
+            on_change=sync_ejercicios_desde_selector, args=(f"edit_ses_{pl_id}_ejs_sel", f"edit_ses_{pl_id}_ejs_map", f"edit_ses_{pl_id}_ejs"),
+            label_visibility="collapsed"
+        )
 
         opciones_ind = {item["text"]: item["id"] for item in general_instructions}
         default_ind = [item["text"] for item in general_instructions if item["id"] in pl.get("generalInstructionIds", [])]
@@ -929,7 +961,7 @@ if st.session_state.admin_mode:
                     ej_options_block = get_filtered_exercises(b_sub, current_block_ids)
                     default_nombres = [k for k, v in ej_options_block.items() if v in current_block_ids]
                     
-                    b_selected_names = st.multiselect("Ejercicios:", options=list(ej_options_block.keys()), default=default_nombres, key=f"ebsel_{pr_id}_{d_idx}_{b_idx}", label_visibility="collapsed")
+                    b_selected_names = multiselect_ejercicios("Ejercicios:", options=list(ej_options_block.keys()), default=default_nombres, key=f"ebsel_{pr_id}_{d_idx}_{b_idx}", label_visibility="collapsed")
                     
                     new_ids = [ej_options_block[n] for n in b_selected_names if n in ej_options_block]
                     st.session_state[f"edit_af_{pr_id}_ejs_{d_idx}_{b_idx}"] = [e for e in st.session_state[f"edit_af_{pr_id}_ejs_{d_idx}_{b_idx}"] if e in new_ids]
@@ -1499,15 +1531,12 @@ if st.session_state.admin_mode:
                     st.session_state.orden_ejs = []
                 
                 ej_options = get_filtered_exercises(filtro_cat, st.session_state.orden_ejs)
-                default_nombres = [k for k, v in ej_options.items() if v in st.session_state.orden_ejs]
-                
-                selected_names = st.multiselect("Buscador de ejercicios", options=list(ej_options.keys()), default=default_nombres, label_visibility="collapsed", placeholder="Escribe o despliega para buscar...")
-                
-                ejs_seleccionados = [ej_options[name] for name in selected_names if name in ej_options]
-                st.session_state.orden_ejs = [e for e in st.session_state.orden_ejs if e in ejs_seleccionados]
-                for e in ejs_seleccionados:
-                    if e not in st.session_state.orden_ejs:
-                        st.session_state.orden_ejs.append(e)
+                preparar_selector_ejercicios(ej_options, st.session_state.orden_ejs, "crear_ses_ejs_sel", "crear_ses_ejs_map")
+                multiselect_ejercicios(
+                    "Buscador de ejercicios", options=list(ej_options.keys()), key="crear_ses_ejs_sel",
+                    on_change=sync_ejercicios_desde_selector, args=("crear_ses_ejs_sel", "crear_ses_ejs_map", "orden_ejs"),
+                    label_visibility="collapsed", placeholder="Escribe o despliega para buscar..."
+                )
                 
                 opciones_ind_crear = {item["text"]: item["id"] for item in general_instructions}
                 selected_ind_crear = st.multiselect("**4. Indicaciones generales:**", options=list(opciones_ind_crear.keys()), key="crear_sesion_indicaciones", placeholder="Selecciona las indicaciones para esta sesión...")
@@ -1905,7 +1934,7 @@ if st.session_state.admin_mode:
                             ej_options_block = get_filtered_exercises(b_sub, st.session_state[key_order_af])
                             default_nombres = [k for k, v in ej_options_block.items() if v in st.session_state[key_order_af]]
                             
-                            b_selected_names = st.multiselect(
+                            b_selected_names = multiselect_ejercicios(
                                 f"Ejercicios de {b_cat}:", 
                                 options=list(ej_options_block.keys()), 
                                 default=default_nombres,
