@@ -32,8 +32,8 @@ st.session_state.gsheets_read_error = False
 
 # VARIABLES GLOBALES
 APP_URL = "https://xj2xjmcpyuweucfq3b7axg.streamlit.app"  
-CATEGORIAS_EJ = ["CORE", "EEII", "EEII (3FE)", "EEII (H-H)", "EESS", "EESS (empuje)", "EESS (traccion)", "Estiramientos y movilidad"]
-MACRO_CATEGORIAS = ["CORE", "EEII", "EESS", "Estiramientos y movilidad"]
+CATEGORIAS_EJ = ["CORE", "EEII", "EEII (3FE)", "EEII (H-H)", "EESS", "EESS (empuje)", "EESS (traccion)", "Estiramientos y movilidad", "Propiocepción"]
+MACRO_CATEGORIAS = ["CORE", "EEII", "EESS", "Estiramientos y movilidad", "Propiocepción"]
 ACCESS_CODE_LENGTH = 10
 ACCESS_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 MAX_LOGIN_ATTEMPTS = 5
@@ -781,7 +781,7 @@ if st.session_state.admin_mode:
         if f"edit_ses_{pl_id}_ejs" not in st.session_state:
             st.session_state[f"edit_ses_{pl_id}_ejs"] = pl["exerciseIds"].copy()
 
-        # Filtro por categoría (igual que en programas de AF): primero las 4 grandes
+        # Filtro por categoría (igual que en programas de AF): primero las categorías grandes
         # categorías, y si es EEII o EESS, un segundo filtro a la derecha con sus subcategorías.
         filt_macro_key = f"filt_macro_es_{pl_id}"
         if filt_macro_key not in st.session_state or st.session_state[filt_macro_key] not in MACRO_CATEGORIAS:
@@ -1307,7 +1307,7 @@ if st.session_state.admin_mode:
                 c_h3.caption("CATEGORÍA")
                 c_h4.caption("ACCIÓN")
                 
-                # Agrupamos por las 4 categorías principales para que se vea limpio
+                # Agrupamos por las categorías principales para que se vea limpio
                 for macro in MACRO_CATEGORIAS:
                     def in_macro(cat, mac):
                         if mac == "EEII": return cat in ["EEII", "EEII (3FE)", "EEII (H-H)"]
