@@ -24,11 +24,12 @@ def get_conn():
 
 conn = get_conn()
 
-# Bandera de seguridad: se reinicia cada vez que carga la app.
+# Bandera de seguridad: se reinicia al iniciar una nueva carga completa.
+# Cualquier fallo de lectura bloquea los guardados de esa carga para evitar
+# sobrescribir una hoja con datos incompletos.
 if 'gsheets_read_error' not in st.session_state:
     st.session_state.gsheets_read_error = False
-
-st.session_state.gsheets_read_error = False 
+st.session_state.gsheets_read_error = False
 
 # VARIABLES GLOBALES
 APP_URL = "https://xj2xjmcpyuweucfq3b7axg.streamlit.app"  
@@ -152,6 +153,77 @@ def get_ws_headers(worksheet_name, default_columns_tuple):
     except Exception:
         return list(default_columns_tuple)
 
+@st.cache_data(ttl=120, show_spinner=False)
+def read_worksheet_cached(worksheet_name):
+    """Lee una hoja una sola vez por ventana de caché.
+
+    La conexión de Streamlit también puede aplicar su propio caché; se desactiva
+    aquí para que esta sea la única capa que controlamos e invalidamos después
+    de cada escritura correcta.
+    """
+    return conn.read(spreadsheet=SHEET_URL, worksheet=worksheet_name, ttl=0)
+
+def clear_data_cache():
+    """Invalida las lecturas locales después de guardar en Google Sheets."""
+    read_worksheet_cached.clear()
+    get_ws_headers.clear()
+
+def _values_for_headers(row_dict, headers):
+    return [str(row_dict.get(header, "")) for header in headers]
+
+def sync_rows_by_id(worksheet_name, rows, columns, deleted_ids=None, id_column="id"):
+    """Sincroniza únicamente filas modificadas, nuevas o borradas explícitamente.
+
+    No borra filas que no estén en la vista actual salvo que su ID se haya
+    indicado de forma expresa en ``deleted_ids``. Así se reducen tanto las
+    escrituras como el riesgo de perder cambios hechos desde otro navegador.
+    """
+    if st.session_state.gsheets_read_error:
+        st.error("❌ Guardado bloqueado por seguridad: no se pudieron cargar todos los datos de Google Sheets.")
+        return False
+    try:
+        ws = get_ws(worksheet_name)
+        headers = get_ws_headers(worksheet_name, tuple(columns))
+        headers = [h for h in headers if h]
+        if not headers:
+            headers = list(columns)
+        values = ws.get_all_values()
+        current_rows = values[1:] if values else []
+        current_by_id = {}
+        for row_number, values_row in enumerate(current_rows, start=2):
+            normalized = list(values_row) + [""] * max(0, len(headers) - len(values_row))
+            current_by_id[str(normalized[headers.index(id_column)])] = (row_number, normalized[:len(headers)])
+
+        updates = []
+        appends = []
+        for row in rows:
+            row_id = str(row.get(id_column, ""))
+            if not row_id:
+                raise ValueError(f"Falta el campo obligatorio '{id_column}' en {worksheet_name}.")
+            new_values = _values_for_headers(row, headers)
+            previous = current_by_id.get(row_id)
+            if previous is None:
+                appends.append(new_values)
+            elif previous[1] != new_values:
+                row_number = previous[0]
+                updates.append({"range": f"A{row_number}:{_col_letter(len(headers))}{row_number}", "values": [new_values]})
+
+        if updates:
+            ws.batch_update(updates, value_input_option="USER_ENTERED")
+        if appends:
+            ws.append_rows(appends, value_input_option="USER_ENTERED")
+
+        ids_to_delete = {str(value) for value in (deleted_ids or set())}
+        rows_to_delete = [current_by_id[row_id][0] for row_id in ids_to_delete if row_id in current_by_id]
+        for row_number in sorted(rows_to_delete, reverse=True):
+            ws.delete_rows(row_number)
+        clear_data_cache()
+        return True
+    except Exception as error:
+        st.session_state.gsheets_read_error = True
+        st.error(f"❌ No se han podido guardar los cambios en '{worksheet_name}'. Comprueba la conexión e inténtalo de nuevo.")
+        return False
+
 def atomic_append_row_by_dict(worksheet_name, row_dict, default_columns):
     try:
         headers = get_ws_headers(worksheet_name, tuple(default_columns))
@@ -248,7 +320,7 @@ def reset_login_attempts():
 
 def get_patients():
     try:
-        df = conn.read(spreadsheet=SHEET_URL, worksheet="pacientes", ttl=600)
+        df = read_worksheet_cached("pacientes")
         if df.empty: return []
         df = df.dropna(how="all")
         records = []
@@ -286,10 +358,7 @@ def get_patients():
         st.session_state.gsheets_read_error = True
         return []
 
-def save_patients(patients_list):
-    if st.session_state.gsheets_read_error:
-        st.error("❌ Guardado bloqueado por seguridad: Hubo un error de conexión al cargar los datos.")
-        return
+def save_patients(patients_list, deleted_ids=None):
     formatted = []
     for p in patients_list:
         formatted.append({
@@ -299,12 +368,11 @@ def save_patients(patients_list):
             "revisions": json.dumps(p.get("revisions", []))
         })
     patient_columns = ["id", "name", "phone", "lesion", "review_date", "revisions"]
-    conn.update(spreadsheet=SHEET_URL, worksheet="pacientes", data=pd.DataFrame(formatted, columns=patient_columns))
-    st.cache_data.clear()
+    return sync_rows_by_id("pacientes", formatted, patient_columns, deleted_ids)
 
 def get_exercises():
     try:
-        df = conn.read(spreadsheet=SHEET_URL, worksheet="ejercicios", ttl=600)
+        df = read_worksheet_cached("ejercicios")
         if df.empty: return []
         df = df.dropna(how="all")
         records = []
@@ -322,13 +390,9 @@ def get_exercises():
         st.session_state.gsheets_read_error = True
         return []
 
-def save_exercises(exercises_list):
-    if st.session_state.gsheets_read_error:
-        st.error("❌ Guardado bloqueado por seguridad: Hubo un error de conexión al cargar los datos.")
-        return
+def save_exercises(exercises_list, deleted_ids=None):
     exercise_columns = ["id", "name", "patientName", "videoUrl", "category", "defaultNote"]
-    conn.update(spreadsheet=SHEET_URL, worksheet="ejercicios", data=pd.DataFrame(exercises_list, columns=exercise_columns))
-    st.cache_data.clear()
+    return sync_rows_by_id("ejercicios", exercises_list, exercise_columns, deleted_ids)
 
 def multiselect_ejercicios(label, options, **kwargs):
     """
@@ -408,7 +472,7 @@ def nombre_para_paciente(ex_data):
 
 def get_general_instructions():
     try:
-        df = conn.read(spreadsheet=SHEET_URL, worksheet="indicaciones_generales", ttl=600)
+        df = read_worksheet_cached("indicaciones_generales")
         if df.empty: return []
         df = df.dropna(how="all")
         records = []
@@ -421,16 +485,12 @@ def get_general_instructions():
         st.session_state.gsheets_read_error = True
         return []
 
-def save_general_instructions(instructions_list):
-    if st.session_state.gsheets_read_error:
-        st.error("❌ Guardado bloqueado por seguridad: hubo un error de conexión con Google Sheets.")
-        return
-    conn.update(spreadsheet=SHEET_URL, worksheet="indicaciones_generales", data=pd.DataFrame(instructions_list, columns=["id", "text"]))
-    st.cache_data.clear()
+def save_general_instructions(instructions_list, deleted_ids=None):
+    return sync_rows_by_id("indicaciones_generales", instructions_list, ["id", "text"], deleted_ids)
 
 def get_plans():
     try:
-        df = conn.read(spreadsheet=SHEET_URL, worksheet="sesiones", ttl=600)
+        df = read_worksheet_cached("sesiones")
         if df.empty: return []
         plans = []
         for _, r in df.iterrows():
@@ -462,10 +522,7 @@ def get_plans():
         st.session_state.gsheets_read_error = True
         return []
 
-def save_plans(plans_list):
-    if st.session_state.gsheets_read_error:
-        st.error("❌ Guardado bloqueado por seguridad: Hubo un error de conexión al cargar los datos.")
-        return
+def save_plans(plans_list, deleted_ids=None):
     formatted = []
     for p in plans_list:
         formatted.append({
@@ -478,12 +535,11 @@ def save_plans(plans_list):
             "isActive": bool(p.get("isActive", True))
         })
     plan_columns = ["id", "patientId", "title", "exerciseIds", "exerciseInstructions", "generalInstructionIds", "pin", "startDate", "isActive"]
-    conn.update(spreadsheet=SHEET_URL, worksheet="sesiones", data=pd.DataFrame(formatted, columns=plan_columns))
-    st.cache_data.clear()
+    return sync_rows_by_id("sesiones", formatted, plan_columns, deleted_ids)
 
 def get_programs_af():
     try:
-        df = conn.read(spreadsheet=SHEET_URL, worksheet="programas_af", ttl=600)
+        df = read_worksheet_cached("programas_af")
         if df.empty: return []
         df = df.dropna(how="all")
         programs = []
@@ -511,10 +567,7 @@ def get_programs_af():
         st.session_state.gsheets_read_error = True
         return []
 
-def save_programs_af(programs_list):
-    if st.session_state.gsheets_read_error:
-        st.error("❌ Guardado bloqueado por seguridad: Hubo un error de conexión al cargar los datos.")
-        return
+def save_programs_af(programs_list, deleted_ids=None):
     formatted = []
     for p in programs_list:
         formatted.append({
@@ -526,14 +579,13 @@ def save_programs_af(programs_list):
             "daysData": json.dumps(p["daysData"])
         })
     program_columns = ["id", "patientId", "title", "frequency", "duration", "generalInstructionIds", "generalNote", "pin", "startDate", "daysData"]
-    conn.update(spreadsheet=SHEET_URL, worksheet="programas_af", data=pd.DataFrame(formatted, columns=program_columns))
-    st.cache_data.clear()
+    return sync_rows_by_id("programas_af", formatted, program_columns, deleted_ids)
 
 CHECKIN_COLUMNS = ["id", "planId", "date", "eva", "borg", "comment", "duration_min"]
 
 def get_checkins():
     try:
-        df = conn.read(spreadsheet=SHEET_URL, worksheet="checkins", ttl=600)
+        df = read_worksheet_cached("checkins")
         if df.empty: return []
         df = df.dropna(how="all")
         records = []
@@ -552,13 +604,8 @@ def get_checkins():
         st.session_state.gsheets_read_error = True
         return []
 
-def save_checkins(checkins_list):
-    if st.session_state.gsheets_read_error:
-        st.error("❌ Guardado bloqueado por seguridad: Hubo un error de conexión al cargar los datos.")
-        return False
-    conn.update(spreadsheet=SHEET_URL, worksheet="checkins", data=pd.DataFrame(checkins_list, columns=CHECKIN_COLUMNS))
-    st.cache_data.clear()
-    return True
+def save_checkins(checkins_list, deleted_ids=None):
+    return sync_rows_by_id("checkins", checkins_list, CHECKIN_COLUMNS, deleted_ids)
 
 def save_checkin_item(plan_id, date, eva, borg, comment, duration_min=None):
     if st.session_state.gsheets_read_error:
@@ -633,10 +680,18 @@ for idx, plan in enumerate(plans):
     if plan.get("isActive") is None:
         plan["isActive"] = latest_plan_index.get(plan["patientId"]) == idx
 
+# Índices para evitar recorrer listas completas cada vez que se muestra un
+# paciente, ejercicio o reporte. La diferencia se nota especialmente al
+# crecer la biblioteca y el historial de seguimiento.
+patients_by_id = {str(patient["id"]): patient for patient in patients}
+exercises_by_id = {str(exercise["id"]): exercise for exercise in exercises}
+checkins_by_plan = {}
+for checkin in checkins:
+    checkins_by_plan.setdefault(str(checkin.get("planId", "")), []).append(checkin)
+
 def get_patient_name(p_id):
-    for p in patients:
-        if str(p["id"]) == str(p_id): return p["name"]
-    return "Paciente Eliminado"
+    patient = patients_by_id.get(str(p_id))
+    return patient["name"] if patient else "Paciente Eliminado"
 
 def calcular_semaforo_paciente(paciente, todos_los_planes, todos_los_checkins):
     p_id = str(paciente["id"])
@@ -740,9 +795,7 @@ def calcular_semaforo_paciente(paciente, todos_los_planes, todos_los_checkins):
     return resultado(estado, motivos)
 
 def get_exercise(e_id):
-    for e in exercises:
-        if str(e["id"]) == str(e_id): return e
-    return None
+    return exercises_by_id.get(str(e_id))
 
 def render_general_instructions_box(ids):
     texts = []
@@ -1239,14 +1292,16 @@ if st.session_state.admin_mode:
                         if confirm_col.button("Sí, borrar todos sus datos", key=f"confirm_del_patient_{p['id']}", type="primary", use_container_width=True):
                             patient_id = str(p["id"])
                             deleted_plan_ids = {str(pl["id"]) for pl in plans if str(pl["patientId"]) == patient_id}
+                            deleted_program_ids = {str(pr["id"]) for pr in programs_af if str(pr["patientId"]) == patient_id}
+                            deleted_checkin_ids = {str(ch["id"]) for ch in checkins if str(ch["planId"]) in deleted_plan_ids}
                             patients = [x for x in patients if str(x["id"]) != patient_id]
                             plans = [pl for pl in plans if str(pl["patientId"]) != patient_id]
                             programs_af = [pr for pr in programs_af if str(pr["patientId"]) != patient_id]
                             checkins = [ch for ch in checkins if str(ch["planId"]) not in deleted_plan_ids]
-                            save_checkins(checkins)
-                            save_plans(plans)
-                            save_programs_af(programs_af)
-                            save_patients(patients)
+                            save_checkins(checkins, deleted_checkin_ids)
+                            save_plans(plans, deleted_plan_ids)
+                            save_programs_af(programs_af, deleted_program_ids)
+                            save_patients(patients, {patient_id})
                             st.session_state.confirm_delete_patient_id = None
                             st.rerun()
                         if cancel_col.button("Cancelar", key=f"cancel_del_patient_{p['id']}", use_container_width=True):
@@ -1292,6 +1347,42 @@ if st.session_state.admin_mode:
                         st.warning("⚠️ El nombre del ejercicio es obligatorio.")
             
             st.write("")
+
+            # Con una biblioteca grande, dibujar todos los campos editables a la
+            # vez hace que Streamlit tarde demasiado. La búsqueda y la paginación
+            # limitan el número de widgets sin ocultar el resto de ejercicios.
+            col_search_ej, col_cat_ej, col_page_ej = st.columns([3, 2, 1])
+            search_exercise_library = col_search_ej.text_input(
+                "🔍 Buscar ejercicio", key="library_exercise_search",
+                placeholder="Escribe parte del nombre..."
+            )
+            category_filter_library = col_cat_ej.selectbox(
+                "Categoría", ["Todas"] + MACRO_CATEGORIAS,
+                key="library_category_filter"
+            )
+
+            def belongs_to_macro(category, macro):
+                if macro == "EEII":
+                    return category in ["EEII", "EEII (3FE)", "EEII (H-H)"]
+                if macro == "EESS":
+                    return category in ["EESS", "EESS (empuje)", "EESS (traccion)"]
+                return category == macro
+
+            normalized_search = search_exercise_library.strip().lower()
+            filtered_library_exercises = [
+                exercise for exercise in exercises
+                if (not normalized_search or normalized_search in exercise.get("name", "").lower()
+                    or normalized_search in exercise.get("patientName", "").lower())
+                and (category_filter_library == "Todas" or belongs_to_macro(exercise.get("category", ""), category_filter_library))
+            ]
+            page_size = 30
+            total_pages = max(1, (len(filtered_library_exercises) + page_size - 1) // page_size)
+            if st.session_state.get("library_page", 1) > total_pages:
+                st.session_state.library_page = 1
+            library_page = int(col_page_ej.number_input("Página", min_value=1, max_value=total_pages, value=1, step=1, key="library_page"))
+            first_exercise = (library_page - 1) * page_size
+            visible_library_exercises = filtered_library_exercises[first_exercise:first_exercise + page_size]
+            st.caption(f"Mostrando {len(visible_library_exercises)} de {len(filtered_library_exercises)} ejercicio(s) encontrados.")
             
             with st.container():
                 btn_save = st.button("💾 Guardar Todos los Cambios", type="primary", use_container_width=True, key="save_all_exercises")
@@ -1314,7 +1405,7 @@ if st.session_state.admin_mode:
                         if mac == "EESS": return cat in ["EESS", "EESS (empuje)", "EESS (traccion)"]
                         return cat == mac
                         
-                    ej_macro = [e for e in exercises if in_macro(e.get("category"), macro)]
+                    ej_macro = [e for e in visible_library_exercises if in_macro(e.get("category"), macro)]
                     ej_macro = sorted(ej_macro, key=lambda x: x["name"].lower() if macro in ("EEII", "EESS") else (x.get("category", ""), x["name"].lower()))
                     
                     if ej_macro:
@@ -1387,9 +1478,9 @@ if st.session_state.admin_mode:
                         for e in exercises:
                             eid = e["id"]
                             if eid not in exercise_ids_to_delete:
-                                lista_final.append(nuevos_datos[eid])
+                                lista_final.append(nuevos_datos.get(eid, e))
                         
-                        save_exercises(lista_final)
+                        save_exercises(lista_final, exercise_ids_to_delete)
                         st.success("¡Base de datos de ejercicios actualizada!")
                         st.rerun()
 
@@ -1485,10 +1576,11 @@ if st.session_state.admin_mode:
                                 confirm_col, cancel_col = st.columns(2)
                                 if confirm_col.button("Sí, borrar sesión", key=f"confirm_del_session_{pl['id']}", type="primary", use_container_width=True):
                                     plan_id = str(pl["id"])
+                                    deleted_checkin_ids = {str(ch["id"]) for ch in checkins if str(ch["planId"]) == plan_id}
                                     plans = [x for x in plans if str(x["id"]) != plan_id]
                                     checkins = [ch for ch in checkins if str(ch["planId"]) != plan_id]
-                                    save_checkins(checkins)
-                                    save_plans(plans)
+                                    save_checkins(checkins, deleted_checkin_ids)
+                                    save_plans(plans, {plan_id})
                                     st.session_state.confirm_delete_session_id = None
                                     st.rerun()
                                 if cancel_col.button("Cancelar", key=f"cancel_del_session_{pl['id']}", use_container_width=True):
@@ -1626,7 +1718,7 @@ if st.session_state.admin_mode:
                 st.info("Aún no hay reportes registrados por pacientes para sus sesiones.")
             else:
                 for plan in reversed(plans):
-                    c_plan = [c for c in checkins if str(c.get("planId")) == str(plan["id"])]
+                    c_plan = checkins_by_plan.get(str(plan["id"]), [])
                     if c_plan:
                         with st.expander(f"📁 {get_patient_name(plan['patientId'])} - {plan['title']}"):
                             for ch in reversed(c_plan):
@@ -1752,8 +1844,9 @@ if st.session_state.admin_mode:
                                 st.warning("Se borrará definitivamente este programa y su código de acceso dejará de funcionar.")
                                 confirm_col, cancel_col = st.columns(2)
                                 if confirm_col.button("Sí, borrar programa", key=f"confirm_del_program_{pr['id']}", type="primary", use_container_width=True):
-                                    programs_af = [x for x in programs_af if str(x["id"]) != str(pr["id"])]
-                                    save_programs_af(programs_af)
+                                    program_id = str(pr["id"])
+                                    programs_af = [x for x in programs_af if str(x["id"]) != program_id]
+                                    save_programs_af(programs_af, {program_id})
                                     st.session_state.confirm_delete_program_id = None
                                     st.rerun()
                                 if cancel_col.button("Cancelar", key=f"cancel_del_program_{pr['id']}", use_container_width=True):
@@ -2265,23 +2358,13 @@ else:
                     st.markdown(banner_html, unsafe_allow_html=True)
                     render_general_instructions_box(sesion_encontrada.get("generalInstructionIds", []))
 
-                    progreso_cache_key = f"progreso_cache_{sesion_encontrada['id']}"
-                    if progreso_cache_key not in st.session_state:
-                        ahora_dt = datetime.datetime.now()
-                        progreso = get_progreso_sesion(sesion_encontrada["id"])
-                        necesita_reset = True
-                        if progreso["opened_at"]:
-                            try:
-                                opened_dt = datetime.datetime.strptime(progreso["opened_at"], "%Y-%m-%d %H:%M:%S")
-                                if (ahora_dt - opened_dt).total_seconds() <= LIMITE_INACTIVIDAD_HORAS * 3600:
-                                    necesita_reset = False
-                            except Exception:
-                                necesita_reset = True
-                        if necesita_reset:
-                            progreso = {"planId": sesion_encontrada["id"], "opened_at": ahora_dt.strftime("%Y-%m-%d %H:%M:%S"), "checked_exercises": []}
-                            guardar_progreso_sesion(sesion_encontrada["id"], progreso["opened_at"], progreso["checked_exercises"])
-                        st.session_state[progreso_cache_key] = progreso
-                    progreso = st.session_state[progreso_cache_key]
+                    # El inicio se mantiene en la sesión del navegador. Antes se
+                    # leía y escribía una hoja extra aunque el paciente no podía
+                    # marcar ejercicios como completados, lo que añadía latencia
+                    # sin aportar información útil.
+                    session_started_key = f"session_started_at_{sesion_encontrada['id']}"
+                    if session_started_key not in st.session_state:
+                        st.session_state[session_started_key] = datetime.datetime.now()
     
                     if not sesion_encontrada["exerciseIds"]:
                         st.info("No hay ejercicios para esta sesión.")
@@ -2344,17 +2427,16 @@ else:
                         
                         if st.form_submit_button("Enviar Reporte a mi Fisio", type="primary"):
                             duracion_min = None
-                            if progreso["opened_at"]:
+                            opened_dt = st.session_state.get(session_started_key)
+                            if opened_dt:
                                 try:
-                                    opened_dt = datetime.datetime.strptime(progreso["opened_at"], "%Y-%m-%d %H:%M:%S")
                                     elapsed_sec = (datetime.datetime.now() - opened_dt).total_seconds()
                                     if elapsed_sec <= LIMITE_INACTIVIDAD_HORAS * 3600:
                                         duracion_min = round(elapsed_sec / 60, 1)
                                 except Exception:
                                     duracion_min = None
                             save_checkin_item(sesion_encontrada["id"], datetime.datetime.now().strftime("%Y-%m-%d %H:%M"), eva, borg, comentarios, duracion_min)
-                            guardar_progreso_sesion(sesion_encontrada["id"], "", [])
-                            st.session_state.pop(progreso_cache_key, None)
+                            st.session_state.pop(session_started_key, None)
                             st.success("¡Enviado con éxito! Tu fisio ya puede verlo.")
         else:
             st.error("PIN incorrecto o no encontrado.")
