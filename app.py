@@ -1647,7 +1647,7 @@ if st.session_state.admin_mode:
                         if not st.session_state.orden_ejs:
                             st.caption("Aún no has seleccionado ningún ejercicio. Los que elijas a la izquierda aparecerán aquí para configurarlos y ordenarlos.")
                         else:
-                            c_th, c_sh, c_rh, c_nh, c_x1, c_x2 = st.columns([3.2, 1.2, 1.2, 2.3, 0.7, 0.7])
+                            c_th, c_sh, c_rh, c_nh, c_x1, c_x2, c_x3 = st.columns([3.0, 1.2, 1.2, 2.2, 0.7, 0.7, 0.7])
                             c_th.caption("EJERCICIO")
                             c_sh.caption("SERIES")
                             c_rh.caption("REPS")
@@ -1663,7 +1663,7 @@ if st.session_state.admin_mode:
                                     has_missing_videos = True
                                     ej_name += " ⚠️ (SIN VÍDEO)"
 
-                                col_t, col_s, col_r, col_n, col_up, col_dn = st.columns([3.2, 1.2, 1.2, 2.3, 0.7, 0.7])
+                                col_t, col_s, col_r, col_n, col_up, col_dn, col_rm = st.columns([3.0, 1.2, 1.2, 2.2, 0.7, 0.7, 0.7])
 
                                 with col_t:
                                     color_texto = "#aa3838" if sin_video else "inherit"
@@ -1687,6 +1687,10 @@ if st.session_state.admin_mode:
                                         if idx < len(st.session_state.orden_ejs) - 1:
                                             st.session_state.orden_ejs[idx+1], st.session_state.orden_ejs[idx] = st.session_state.orden_ejs[idx], st.session_state.orden_ejs[idx+1]
                                             st.rerun()
+                                with col_rm:
+                                    if st.button("❌", key=f"rm_{e_id}", help="Quitar este ejercicio de la sesión"):
+                                        st.session_state.orden_ejs = [x for x in st.session_state.orden_ejs if x != e_id]
+                                        st.rerun()
 
                                 instrucciones_dict[e_id] = {"series": s, "reps": r, "notes": n}
 
