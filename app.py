@@ -1594,95 +1594,102 @@ if st.session_state.admin_mode:
             if not patients:
                 st.warning("Añade pacientes en el apartado 'Archivo' primero.")
             else:
-                paciente_sel = st.selectbox("1. Paciente:", options=[p["id"] for p in patients], format_func=get_patient_name)
-                titulo_sesion = st.text_input("2. Título de la Sesión:", placeholder="Ej: Rehabilitación Rodilla...")
-                
-                st.markdown("**3. Selecciona los ejercicios:**")
-                
-                filt_macro_key = "filtro_macro_crear_sesion"
-                if filt_macro_key not in st.session_state or st.session_state[filt_macro_key] not in MACRO_CATEGORIAS:
-                    st.session_state[filt_macro_key] = MACRO_CATEGORIAS[0]
+                col_izq, col_der = st.columns([1, 1.45])
 
-                if st.session_state.get(filt_macro_key, MACRO_CATEGORIAS[0]) in ("EEII", "EESS"):
-                    col_fmacro, col_fsub = st.columns([1, 1])
-                    filtro_macro = col_fmacro.selectbox("Filtrar por categoría:", MACRO_CATEGORIAS, key=filt_macro_key)
-                    filt_sub_key = "filtro_sub_crear_sesion"
-                    if filtro_macro == "EEII":
-                        sub_options = ["EEII", "EEII (3FE)", "EEII (H-H)"]
-                        sub_labels = {"EEII": "EEII", "EEII (3FE)": "EEII (3FE)", "EEII (H-H)": "EEII (H-H)"}
+                with col_izq:
+                    paciente_sel = st.selectbox("1. Paciente:", options=[p["id"] for p in patients], format_func=get_patient_name)
+                    titulo_sesion = st.text_input("2. Título de la Sesión:", placeholder="Ej: Rehabilitación Rodilla...")
+                
+                    st.markdown("**3. Selecciona los ejercicios:**")
+                
+                    filt_macro_key = "filtro_macro_crear_sesion"
+                    if filt_macro_key not in st.session_state or st.session_state[filt_macro_key] not in MACRO_CATEGORIAS:
+                        st.session_state[filt_macro_key] = MACRO_CATEGORIAS[0]
+
+                    if st.session_state.get(filt_macro_key, MACRO_CATEGORIAS[0]) in ("EEII", "EESS"):
+                        col_fmacro, col_fsub = st.columns([1, 1])
+                        filtro_macro = col_fmacro.selectbox("Filtrar por categoría:", MACRO_CATEGORIAS, key=filt_macro_key)
+                        filt_sub_key = "filtro_sub_crear_sesion"
+                        if filtro_macro == "EEII":
+                            sub_options = ["EEII", "EEII (3FE)", "EEII (H-H)"]
+                            sub_labels = {"EEII": "EEII", "EEII (3FE)": "EEII (3FE)", "EEII (H-H)": "EEII (H-H)"}
+                        else:
+                            sub_options = ["EESS", "EESS (empuje)", "EESS (traccion)"]
+                            sub_labels = {"EESS": "EESS", "EESS (empuje)": "EESS (empuje)", "EESS (traccion)": "EESS (traccion)"}
+                        if filt_sub_key not in st.session_state or st.session_state[filt_sub_key] not in sub_options:
+                            st.session_state[filt_sub_key] = sub_options[0]
+                        filtro_cat = col_fsub.selectbox("Filtro de ejercicios:", sub_options, format_func=lambda x: sub_labels.get(x, x), key=filt_sub_key)
                     else:
-                        sub_options = ["EESS", "EESS (empuje)", "EESS (traccion)"]
-                        sub_labels = {"EESS": "EESS", "EESS (empuje)": "EESS (empuje)", "EESS (traccion)": "EESS (traccion)"}
-                    if filt_sub_key not in st.session_state or st.session_state[filt_sub_key] not in sub_options:
-                        st.session_state[filt_sub_key] = sub_options[0]
-                    filtro_cat = col_fsub.selectbox("Filtro de ejercicios:", sub_options, format_func=lambda x: sub_labels.get(x, x), key=filt_sub_key)
-                else:
-                    filtro_cat = st.selectbox("Filtrar por categoría:", MACRO_CATEGORIAS, key=filt_macro_key)
+                        filtro_cat = st.selectbox("Filtrar por categoría:", MACRO_CATEGORIAS, key=filt_macro_key)
                 
-                if 'orden_ejs' not in st.session_state:
-                    st.session_state.orden_ejs = []
+                    if 'orden_ejs' not in st.session_state:
+                        st.session_state.orden_ejs = []
                 
-                ej_options = get_filtered_exercises(filtro_cat, st.session_state.orden_ejs)
-                preparar_selector_ejercicios(ej_options, st.session_state.orden_ejs, "crear_ses_ejs_sel", "crear_ses_ejs_map")
-                multiselect_ejercicios(
-                    "Buscador de ejercicios", options=list(ej_options.keys()), key="crear_ses_ejs_sel",
-                    on_change=sync_ejercicios_desde_selector, args=("crear_ses_ejs_sel", "crear_ses_ejs_map", "orden_ejs"),
-                    label_visibility="collapsed", placeholder="Escribe o despliega para buscar..."
-                )
+                    ej_options = get_filtered_exercises(filtro_cat, st.session_state.orden_ejs)
+                    preparar_selector_ejercicios(ej_options, st.session_state.orden_ejs, "crear_ses_ejs_sel", "crear_ses_ejs_map")
+                    multiselect_ejercicios(
+                        "Buscador de ejercicios", options=list(ej_options.keys()), key="crear_ses_ejs_sel",
+                        on_change=sync_ejercicios_desde_selector, args=("crear_ses_ejs_sel", "crear_ses_ejs_map", "orden_ejs"),
+                        label_visibility="collapsed", placeholder="Escribe o despliega para buscar..."
+                    )
                 
-                opciones_ind_crear = {item["text"]: item["id"] for item in general_instructions}
-                selected_ind_crear = st.multiselect("**4. Indicaciones generales:**", options=list(opciones_ind_crear.keys()), key="crear_sesion_indicaciones", placeholder="Selecciona las indicaciones para esta sesión...")
-                selected_general_instruction_ids_crear = [opciones_ind_crear[x] for x in selected_ind_crear]
+                    opciones_ind_crear = {item["text"]: item["id"] for item in general_instructions}
+                    selected_ind_crear = st.multiselect("**4. Indicaciones generales:**", options=list(opciones_ind_crear.keys()), key="crear_sesion_indicaciones", placeholder="Selecciona las indicaciones para esta sesión...")
+                    selected_general_instruction_ids_crear = [opciones_ind_crear[x] for x in selected_ind_crear]
 
                 instrucciones_dict = {}
                 has_missing_videos = False
 
-                if st.session_state.orden_ejs:
-                    st.markdown("**5. Configuración y Orden:**")
-                    
-                    c_th, c_sh, c_rh, c_nh, c_x1, c_x2 = st.columns([4, 1.5, 1.5, 2.5, 0.6, 0.6])
-                    c_th.caption("EJERCICIO")
-                    c_sh.caption("SERIES")
-                    c_rh.caption("REPS")
-                    c_nh.caption("NOTAS EXTRA")
-                    
-                    for idx, e_id in enumerate(st.session_state.orden_ejs):
-                        ej_obj = get_exercise(e_id)
-                        ej_name = ej_obj['name'] if ej_obj else "Ejercicio"
-                        sin_video = False
-                        
-                        if ej_obj and not tiene_video_valido(ej_obj.get("videoUrl", "")):
-                            sin_video = True
-                            has_missing_videos = True
-                            ej_name += " ⚠️ (SIN VÍDEO)"
+                with col_der:
+                    with st.container(border=True):
+                        st.markdown("**5. Configuración y Orden:**")
 
-                        col_t, col_s, col_r, col_n, col_up, col_dn = st.columns([4, 1.5, 1.5, 2.5, 0.6, 0.6])
-                        
-                        with col_t:
-                            color_texto = "#aa3838" if sin_video else "inherit"
-                            st.markdown(f"<div style='margin-top:8px; font-weight:bold; font-size:14px; color:{color_texto}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'>{idx + 1}. {ej_name}</div>", unsafe_allow_html=True)
-                        with col_s:
-                            s = st.text_input("S", key=f"ser_{e_id}", placeholder="Series", label_visibility="collapsed")
-                        with col_r:
-                            r = st.text_input("R", key=f"rep_{e_id}", placeholder="Reps", label_visibility="collapsed")
-                        with col_n:
-                            note_key = f"not_{e_id}"
-                            if note_key not in st.session_state:
-                                st.session_state[note_key] = (ej_obj.get("defaultNote", "") if ej_obj else "")
-                            n = st.text_input("N", key=note_key, placeholder="Notas...", label_visibility="collapsed")
-                        with col_up:
-                            if st.button("⬆️", key=f"up_{e_id}"):
-                                if idx > 0:
-                                    st.session_state.orden_ejs[idx-1], st.session_state.orden_ejs[idx] = st.session_state.orden_ejs[idx], st.session_state.orden_ejs[idx-1]
-                                    st.rerun()
-                        with col_dn:
-                            if st.button("⬇️", key=f"dn_{e_id}"):
-                                if idx < len(st.session_state.orden_ejs) - 1:
-                                    st.session_state.orden_ejs[idx+1], st.session_state.orden_ejs[idx] = st.session_state.orden_ejs[idx], st.session_state.orden_ejs[idx+1]
-                                    st.rerun()
-                        
-                        instrucciones_dict[e_id] = {"series": s, "reps": r, "notes": n}
-                
+                        if not st.session_state.orden_ejs:
+                            st.caption("Aún no has seleccionado ningún ejercicio. Los que elijas a la izquierda aparecerán aquí para configurarlos y ordenarlos.")
+                        else:
+                            c_th, c_sh, c_rh, c_nh, c_x1, c_x2 = st.columns([3.2, 1.2, 1.2, 2.3, 0.7, 0.7])
+                            c_th.caption("EJERCICIO")
+                            c_sh.caption("SERIES")
+                            c_rh.caption("REPS")
+                            c_nh.caption("NOTAS EXTRA")
+
+                            for idx, e_id in enumerate(st.session_state.orden_ejs):
+                                ej_obj = get_exercise(e_id)
+                                ej_name = ej_obj['name'] if ej_obj else "Ejercicio"
+                                sin_video = False
+
+                                if ej_obj and not tiene_video_valido(ej_obj.get("videoUrl", "")):
+                                    sin_video = True
+                                    has_missing_videos = True
+                                    ej_name += " ⚠️ (SIN VÍDEO)"
+
+                                col_t, col_s, col_r, col_n, col_up, col_dn = st.columns([3.2, 1.2, 1.2, 2.3, 0.7, 0.7])
+
+                                with col_t:
+                                    color_texto = "#aa3838" if sin_video else "inherit"
+                                    st.markdown(f"<div style='margin-top:4px; font-weight:bold; font-size:13px; line-height:1.25; color:{color_texto};'>{idx + 1}. {ej_name}</div>", unsafe_allow_html=True)
+                                with col_s:
+                                    s = st.text_input("S", key=f"ser_{e_id}", placeholder="Series", label_visibility="collapsed")
+                                with col_r:
+                                    r = st.text_input("R", key=f"rep_{e_id}", placeholder="Reps", label_visibility="collapsed")
+                                with col_n:
+                                    note_key = f"not_{e_id}"
+                                    if note_key not in st.session_state:
+                                        st.session_state[note_key] = (ej_obj.get("defaultNote", "") if ej_obj else "")
+                                    n = st.text_input("N", key=note_key, placeholder="Notas...", label_visibility="collapsed")
+                                with col_up:
+                                    if st.button("⬆️", key=f"up_{e_id}"):
+                                        if idx > 0:
+                                            st.session_state.orden_ejs[idx-1], st.session_state.orden_ejs[idx] = st.session_state.orden_ejs[idx], st.session_state.orden_ejs[idx-1]
+                                            st.rerun()
+                                with col_dn:
+                                    if st.button("⬇️", key=f"dn_{e_id}"):
+                                        if idx < len(st.session_state.orden_ejs) - 1:
+                                            st.session_state.orden_ejs[idx+1], st.session_state.orden_ejs[idx] = st.session_state.orden_ejs[idx], st.session_state.orden_ejs[idx+1]
+                                            st.rerun()
+
+                                instrucciones_dict[e_id] = {"series": s, "reps": r, "notes": n}
+
                 st.write("")
                 if has_missing_videos:
                     st.warning("⚠️ Atención: Hay ejercicios en la lista marcados en rojo que no tienen vídeo asignado en la base de datos. El paciente no tendrá enlace al vídeo para estos ejercicios.")
