@@ -55,6 +55,19 @@ estilo_css = """
     button[data-testid="baseButton-primary"], button[data-testid="stBaseButton-primary"], .stButton > button[kind="primary"] { background-color: var(--green) !important; color: white !important; border-color: var(--green) !important; border-radius: 9px !important; }
     div[class*="st-key-v_ses_"] button { padding: 0.35rem 0.9rem !important; font-size: 13px !important; width: auto !important; max-width: 115px !important; white-space: nowrap !important; }
     div[class*="st-key-v_ses_"].stButton { width: auto !important; display: inline-flex !important; }
+    /* Botones de subir / bajar / quitar ejercicio (solo al CREAR sesiones y programas de AF: keys up_, dn_, rm_).
+       Más pequeños y sin relleno lateral para que quepan enteros aunque la pantalla no sea muy ancha. */
+    div[class*="st-key-up_"], div[class*="st-key-dn_"], div[class*="st-key-rm_"],
+    div[class*="st-key-up_"] [data-testid="stButton"], div[class*="st-key-dn_"] [data-testid="stButton"], div[class*="st-key-rm_"] [data-testid="stButton"] { width: 100% !important; }
+    div[class*="st-key-up_"] button, div[class*="st-key-dn_"] button, div[class*="st-key-rm_"] button {
+        padding: 0 !important; width: 100% !important; min-width: 0 !important; min-height: 2rem !important; line-height: 1 !important;
+    }
+    div[class*="st-key-up_"] button p, div[class*="st-key-dn_"] button p, div[class*="st-key-rm_"] button p { font-size: 11px !important; margin: 0 !important; line-height: 1 !important; }
+    /* Acerca entre sí los tres botones (la columna de "bajar" y la de "quitar" se acercan a la anterior). */
+    div[data-testid="stColumn"]:has(> div[data-testid="stVerticalBlock"] > div[class*="st-key-dn_"]),
+    div[data-testid="stColumn"]:has(> div[data-testid="stVerticalBlock"] > div[class*="st-key-rm_"]),
+    div[data-testid="stColumn"]:has(> div[data-testid="stVerticalBlock"] > div > div[class*="st-key-dn_"]),
+    div[data-testid="stColumn"]:has(> div[data-testid="stVerticalBlock"] > div > div[class*="st-key-rm_"]) { margin-left: -0.6rem !important; }
     @media (max-width: 640px) {
         div[data-testid="stHorizontalBlock"]:has(div[class*="st-key-v_ses_"]) { flex-wrap: nowrap !important; align-items: center !important; width: 100% !important; }
         div[data-testid="stHorizontalBlock"]:has(div[class*="st-key-v_ses_"]) > div { min-width: 0 !important; }
