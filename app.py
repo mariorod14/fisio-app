@@ -181,8 +181,17 @@ def clear_data_cache():
     read_worksheet_cached.clear()
     get_ws_headers.clear()
 
+# Si una hoja antigua usa otro nombre de columna, se escribe igualmente en la columna correcta.
+_ALIAS_CABECERAS = {"indicacion": "text", "indicación": "text"}
+
 def _values_for_headers(row_dict, headers):
-    return [str(row_dict.get(header, "")) for header in headers]
+    valores = []
+    for header in headers:
+        if header in row_dict:
+            valores.append(str(row_dict.get(header, "")))
+        else:
+            valores.append(str(row_dict.get(_ALIAS_CABECERAS.get(str(header).strip().lower(), header), "")))
+    return valores
 
 def sync_rows_by_id(worksheet_name, rows, columns, deleted_ids=None, id_column="id"):
     """Sincroniza únicamente filas modificadas, nuevas o borradas explícitamente.
@@ -196,12 +205,25 @@ def sync_rows_by_id(worksheet_name, rows, columns, deleted_ids=None, id_column="
         return False
     try:
         ws = get_ws(worksheet_name)
-        headers = get_ws_headers(worksheet_name, tuple(columns))
-        headers = [h for h in headers if h]
-        if not headers:
-            headers = list(columns)
         values = ws.get_all_values()
-        current_rows = values[1:] if values else []
+
+        # Cabeceras reales de la hoja (leídas ahora mismo, sin caché). Se quitan solo las
+        # vacías del final, para no desplazar columnas.
+        headers = list(values[0]) if values else []
+        while headers and not str(headers[-1]).strip():
+            headers.pop()
+
+        if not headers:
+            # Hoja completamente vacía: hay que escribir primero la fila de cabeceras.
+            # Si no, la primera fila de datos se leería como cabecera y la lista saldría siempre vacía.
+            headers = list(columns)
+            ws.batch_update([{"range": f"A1:{_col_letter(len(headers))}1", "values": [headers]}], value_input_option="USER_ENTERED")
+            values = [headers]
+
+        if id_column not in headers:
+            raise ValueError(f"La hoja '{worksheet_name}' no tiene una columna '{id_column}' en la primera fila.")
+
+        current_rows = values[1:]
         current_by_id = {}
         for row_number, values_row in enumerate(current_rows, start=2):
             normalized = list(values_row) + [""] * max(0, len(headers) - len(values_row))
@@ -233,8 +255,11 @@ def sync_rows_by_id(worksheet_name, rows, columns, deleted_ids=None, id_column="
         clear_data_cache()
         return True
     except Exception as error:
-        st.session_state.gsheets_read_error = True
-        st.error(f"❌ No se han podido guardar los cambios en '{worksheet_name}'. Comprueba la conexión e inténtalo de nuevo.")
+        # Un fallo al ESCRIBIR no impide seguir trabajando (no se marca como error de lectura).
+        mensaje = f"❌ No se han podido guardar los cambios en '{worksheet_name}'. Comprueba la conexión e inténtalo de nuevo."
+        if st.session_state.get("admin_mode"):
+            mensaje += f" (Detalle técnico: {type(error).__name__}: {error})"
+        st.error(mensaje)
         return False
 
 def atomic_append_row_by_dict(worksheet_name, row_dict, default_columns):
@@ -1497,6 +1522,9 @@ if st.session_state.admin_mode:
         with tab_ind:
             st.markdown(f"<h3 style='margin-top:10px;'>📌 Banco de Indicaciones Generales (Total: {len(general_instructions)})</h3>", unsafe_allow_html=True)
             st.caption("Crea aquí las indicaciones reutilizables que después podrás seleccionar en cada sesión clínica o programa de AF.")
+            mensaje_flash_ind = st.session_state.pop("indicaciones_flash", None)
+            if mensaje_flash_ind:
+                st.success(mensaje_flash_ind)
             with st.form("form_añadir_indicacion", clear_on_submit=True):
                 texto_ind = st.text_area("Nueva indicación", placeholder="Ej: Realiza los ejercicios con una técnica controlada y evita movimientos bruscos...", height=90, label_visibility="collapsed")
                 if st.form_submit_button("➕ Añadir indicación", type="primary", use_container_width=True):
@@ -1506,9 +1534,10 @@ if st.session_state.admin_mode:
                     elif any(x["text"].strip().lower() == txt.lower() for x in general_instructions):
                         st.warning("⚠️ Esa indicación ya existe.")
                     else:
-                        general_instructions.append({"id": str(uuid.uuid4()), "text": txt})
-                        save_general_instructions(general_instructions)
-                        st.rerun()
+                        lista_con_nueva = general_instructions + [{"id": str(uuid.uuid4()), "text": txt}]
+                        if save_general_instructions(lista_con_nueva):
+                            st.session_state["indicaciones_flash"] = "¡Indicación añadida!"
+                            st.rerun()
             st.write("")
             if not general_instructions:
                 st.info("Todavía no has creado ninguna indicación general.")
@@ -1528,10 +1557,11 @@ if st.session_state.admin_mode:
                         seen.add(txt.lower())
                         updated.append({"id": item["id"], "text": txt})
                     if valid:
-                        general_instructions = updated
-                        save_general_instructions(general_instructions)
-                        st.success("¡Listado actualizado!")
-                        st.rerun()
+                        if save_general_instructions(updated):
+                            st.session_state["indicaciones_flash"] = "¡Listado actualizado!"
+                            st.rerun()
+                    else:
+                        st.warning("⚠️ Hay indicaciones vacías o repetidas. Corrígelas antes de guardar.")
 
     elif menu_seleccion == "🩺 Sesiones":
         st.markdown("<h1>🩺 Sesiones Clínicas</h1>", unsafe_allow_html=True)
