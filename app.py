@@ -1975,33 +1975,52 @@ if st.session_state.admin_mode:
                             with col_block_title:
                                 st.markdown(f"**Bloque {b_idx + 1}**")
                             
-                            if st.session_state.get(f"bcat_{d_idx}_{b_idx}", MACRO_CATEGORIAS[0]) in ("EEII", "EESS"):
-                                col_bcat, col_bsub, col_breg = st.columns([1, 1, 1.5])
-                                b_cat = col_bcat.selectbox("Categoría del bloque:", MACRO_CATEGORIAS, key=f"bcat_{d_idx}_{b_idx}")
-                                sub_key = f"bsub_{d_idx}_{b_idx}"
-                                if b_cat == "EEII":
-                                    sub_options = ["EEII", "EEII (3FE)", "EEII (H-H)"]
-                                    sub_labels = {"EEII": "EEII", "EEII (3FE)": "EEII (3FE)", "EEII (H-H)": "EEII (H-H)"}
-                                    if sub_key not in st.session_state:
-                                        st.session_state[sub_key] = sub_options[0]
-                                    elif st.session_state[sub_key] not in sub_options:
-                                        st.session_state[sub_key] = sub_options[0]
-                                    b_sub = col_bsub.selectbox("Filtro de ejercicios (EEII):", sub_options, format_func=lambda x: sub_labels.get(x, x), key=sub_key)
+                            col_izq_b, col_der_b = st.columns([1, 1.8])
+
+                            with col_izq_b:
+                                if st.session_state.get(f"bcat_{d_idx}_{b_idx}", MACRO_CATEGORIAS[0]) in ("EEII", "EESS"):
+                                    col_bcat, col_bsub = st.columns([1, 1])
+                                    b_cat = col_bcat.selectbox("Categoría del bloque:", MACRO_CATEGORIAS, key=f"bcat_{d_idx}_{b_idx}")
+                                    sub_key = f"bsub_{d_idx}_{b_idx}"
+                                    if b_cat == "EEII":
+                                        sub_options = ["EEII", "EEII (3FE)", "EEII (H-H)"]
+                                        sub_labels = {"EEII": "EEII", "EEII (3FE)": "EEII (3FE)", "EEII (H-H)": "EEII (H-H)"}
+                                        if sub_key not in st.session_state:
+                                            st.session_state[sub_key] = sub_options[0]
+                                        elif st.session_state[sub_key] not in sub_options:
+                                            st.session_state[sub_key] = sub_options[0]
+                                        b_sub = col_bsub.selectbox("Filtro de ejercicios (EEII):", sub_options, format_func=lambda x: sub_labels.get(x, x), key=sub_key)
+                                    else:
+                                        sub_options = ["EESS", "EESS (empuje)", "EESS (traccion)"]
+                                        sub_labels = {"EESS": "EESS", "EESS (empuje)": "EESS (empuje)", "EESS (traccion)": "EESS (traccion)"}
+                                        if sub_key not in st.session_state:
+                                            st.session_state[sub_key] = sub_options[0]
+                                        elif st.session_state[sub_key] not in sub_options:
+                                            st.session_state[sub_key] = sub_options[0]
+                                        b_sub = col_bsub.selectbox("Filtro de ejercicios (EESS):", sub_options, format_func=lambda x: sub_labels.get(x, x), key=sub_key)
                                 else:
-                                    sub_options = ["EESS", "EESS (empuje)", "EESS (traccion)"]
-                                    sub_labels = {"EESS": "EESS", "EESS (empuje)": "EESS (empuje)", "EESS (traccion)": "EESS (traccion)"}
-                                    if sub_key not in st.session_state:
-                                        st.session_state[sub_key] = sub_options[0]
-                                    elif st.session_state[sub_key] not in sub_options:
-                                        st.session_state[sub_key] = sub_options[0]
-                                    b_sub = col_bsub.selectbox("Filtro de ejercicios (EESS):", sub_options, format_func=lambda x: sub_labels.get(x, x), key=sub_key)
-                                b_regla = col_breg.text_input("Regla / Indicación (opcional):", placeholder="Ej: (elegir 3)", key=f"breg_{d_idx}_{b_idx}")
-                            else:
-                                col_bcat, col_breg = st.columns([1, 2])
-                                b_cat = col_bcat.selectbox("Categoría del bloque:", MACRO_CATEGORIAS, key=f"bcat_{d_idx}_{b_idx}")
-                                b_sub = b_cat
-                                b_regla = col_breg.text_input("Regla / Indicación (opcional):", placeholder="Ej: (elegir 3)", key=f"breg_{d_idx}_{b_idx}")
-                            
+                                    b_cat = st.selectbox("Categoría del bloque:", MACRO_CATEGORIAS, key=f"bcat_{d_idx}_{b_idx}")
+                                    b_sub = b_cat
+
+                                b_regla = st.text_input("Regla / Indicación (opcional):", placeholder="Ej: (elegir 3)", key=f"breg_{d_idx}_{b_idx}")
+
+                                b_nombre_completo = f"{b_cat} {b_regla}".strip()
+
+                                key_order_af = f"orden_af_{d_idx}_{b_idx}"
+                                if key_order_af not in st.session_state:
+                                    st.session_state[key_order_af] = []
+
+                                ej_options_block = get_filtered_exercises(b_sub, st.session_state[key_order_af])
+                                preparar_selector_ejercicios(ej_options_block, st.session_state[key_order_af], f"bejs_{d_idx}_{b_idx}", f"bejs_map_{d_idx}_{b_idx}")
+                                multiselect_ejercicios(
+                                    f"Ejercicios de {b_cat}:",
+                                    options=list(ej_options_block.keys()),
+                                    key=f"bejs_{d_idx}_{b_idx}",
+                                    on_change=sync_ejercicios_desde_selector,
+                                    args=(f"bejs_{d_idx}_{b_idx}", f"bejs_map_{d_idx}_{b_idx}", key_order_af),
+                                    placeholder="Selecciona ejercicios..."
+                                )
+
                             with col_block_copy:
                                 if st.button(
                                     "📋 Copiar",
@@ -2028,73 +2047,57 @@ if st.session_state.admin_mode:
                                         "exercises_data": cb_ex_data
                                     }
                                     st.toast(f"✅ Bloque {b_idx + 1} copiado. Ya puedes pegarlo en otro día.", icon="📋")
-                            
-                            b_nombre_completo = f"{b_cat} {b_regla}".strip()
-                            
-                            key_order_af = f"orden_af_{d_idx}_{b_idx}"
-                            if key_order_af not in st.session_state:
-                                st.session_state[key_order_af] = []
-                                
-                            ej_options_block = get_filtered_exercises(b_sub, st.session_state[key_order_af])
-                            default_nombres = [k for k, v in ej_options_block.items() if v in st.session_state[key_order_af]]
-                            
-                            b_selected_names = multiselect_ejercicios(
-                                f"Ejercicios de {b_cat}:", 
-                                options=list(ej_options_block.keys()), 
-                                default=default_nombres,
-                                key=f"bejs_{d_idx}_{b_idx}",
-                                placeholder=f"Selecciona ejercicios..."
-                            )
-                            
-                            selected_ids = [ej_options_block[name] for name in b_selected_names if name in ej_options_block]
-                            st.session_state[key_order_af] = [e for e in st.session_state[key_order_af] if e in selected_ids]
-                            for e in selected_ids:
-                                if e not in st.session_state[key_order_af]:
-                                    st.session_state[key_order_af].append(e)
 
                             ejs_bloque_info = []
-                            if st.session_state[key_order_af]:
-                                st.caption("Ordena y configura los ejercicios con sus series y repeticiones:")
-                                for idx_e, eid in enumerate(st.session_state[key_order_af]):
-                                    ej_obj = get_exercise(eid)
-                                    ename = ej_obj['name'] if ej_obj else "Ejercicio"
-                                    sin_video_af = False
-                                    
-                                    if ej_obj and not tiene_video_valido(ej_obj.get("videoUrl", "")):
-                                        sin_video_af = True
-                                        falta_algun_video_af = True
-                                        ename += " ⚠️ (SIN VÍDEO)"
-                                    
-                                    col_e_name, col_s, col_r, col_n, col_e_prio, col_e_up, col_e_dn = st.columns([3, 1, 1, 2, 1.5, 0.6, 0.6])
-                                    with col_e_name:
-                                        color_t = "#aa3838" if sin_video_af else "inherit"
-                                        st.markdown(f"<div style='margin-top:6px; font-weight:bold; color:{color_t}; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;'>{idx_e + 1}. {ename}</div>", unsafe_allow_html=True)
-                                    with col_s:
-                                        s = st.text_input("S", key=f"saf_{d_idx}_{b_idx}_{eid}", placeholder="Ser", label_visibility="collapsed")
-                                    with col_r:
-                                        r = st.text_input("R", key=f"raf_{d_idx}_{b_idx}_{eid}", placeholder="Rep", label_visibility="collapsed")
-                                    with col_n:
-                                        note_key_af = f"naf_{d_idx}_{b_idx}_{eid}"
-                                        if note_key_af not in st.session_state:
-                                            st.session_state[note_key_af] = (ej_obj.get("defaultNote", "") if ej_obj else "")
-                                        n = st.text_input("N", key=note_key_af, placeholder="Nota", label_visibility="collapsed")
-                                    with col_e_prio:
-                                        prio_key = f"prio_{d_idx}_{b_idx}_{eid}"
-                                        if prio_key not in st.session_state:
-                                            st.session_state[prio_key] = st.session_state.prio_dict.get(prio_key, False)
-                                        es_prio = st.checkbox("⭐ Prio", key=prio_key, on_change=_save_prio, args=(prio_key,))
-                                    with col_e_up:
-                                        if st.button("⬆️", key=f"up_{d_idx}_{b_idx}_{eid}"):
-                                            if idx_e > 0:
-                                                st.session_state[key_order_af][idx_e-1], st.session_state[key_order_af][idx_e] = st.session_state[key_order_af][idx_e], st.session_state[key_order_af][idx_e-1]
-                                                st.rerun()
-                                    with col_e_dn:
-                                        if st.button("⬇️", key=f"dn_{d_idx}_{b_idx}_{eid}"):
-                                            if idx_e < len(st.session_state[key_order_af]) - 1:
-                                                st.session_state[key_order_af][idx_e+1], st.session_state[key_order_af][idx_e] = st.session_state[key_order_af][idx_e+1], st.session_state[key_order_af][idx_e]
+                            with col_der_b:
+                                if not st.session_state[key_order_af]:
+                                    st.caption("Aún no hay ejercicios en este bloque. Los que elijas a la izquierda aparecerán aquí para configurarlos y ordenarlos.")
+                                else:
+                                    st.caption("Ordena y configura los ejercicios con sus series y repeticiones:")
+                                    for idx_e, eid in enumerate(st.session_state[key_order_af]):
+                                        ej_obj = get_exercise(eid)
+                                        ename = ej_obj['name'] if ej_obj else "Ejercicio"
+                                        sin_video_af = False
+
+                                        if ej_obj and not tiene_video_valido(ej_obj.get("videoUrl", "")):
+                                            sin_video_af = True
+                                            falta_algun_video_af = True
+                                            ename += " ⚠️ (SIN VÍDEO)"
+
+                                        col_e_name, col_s, col_r, col_n, col_e_prio, col_e_up, col_e_dn, col_e_rm = st.columns([2.6, 1.0, 1.0, 1.9, 1.4, 0.65, 0.65, 0.65])
+                                        with col_e_name:
+                                            color_t = "#aa3838" if sin_video_af else "inherit"
+                                            st.markdown(f"<div style='margin-top:4px; font-weight:bold; font-size:13px; line-height:1.25; color:{color_t};'>{idx_e + 1}. {ename}</div>", unsafe_allow_html=True)
+                                        with col_s:
+                                            s = st.text_input("S", key=f"saf_{d_idx}_{b_idx}_{eid}", placeholder="Ser", label_visibility="collapsed")
+                                        with col_r:
+                                            r = st.text_input("R", key=f"raf_{d_idx}_{b_idx}_{eid}", placeholder="Rep", label_visibility="collapsed")
+                                        with col_n:
+                                            note_key_af = f"naf_{d_idx}_{b_idx}_{eid}"
+                                            if note_key_af not in st.session_state:
+                                                st.session_state[note_key_af] = (ej_obj.get("defaultNote", "") if ej_obj else "")
+                                            n = st.text_input("N", key=note_key_af, placeholder="Nota", label_visibility="collapsed")
+                                        with col_e_prio:
+                                            prio_key = f"prio_{d_idx}_{b_idx}_{eid}"
+                                            if prio_key not in st.session_state:
+                                                st.session_state[prio_key] = st.session_state.prio_dict.get(prio_key, False)
+                                            es_prio = st.checkbox("⭐ Prio", key=prio_key, on_change=_save_prio, args=(prio_key,))
+                                        with col_e_up:
+                                            if st.button("⬆️", key=f"up_{d_idx}_{b_idx}_{eid}"):
+                                                if idx_e > 0:
+                                                    st.session_state[key_order_af][idx_e-1], st.session_state[key_order_af][idx_e] = st.session_state[key_order_af][idx_e], st.session_state[key_order_af][idx_e-1]
+                                                    st.rerun()
+                                        with col_e_dn:
+                                            if st.button("⬇️", key=f"dn_{d_idx}_{b_idx}_{eid}"):
+                                                if idx_e < len(st.session_state[key_order_af]) - 1:
+                                                    st.session_state[key_order_af][idx_e+1], st.session_state[key_order_af][idx_e] = st.session_state[key_order_af][idx_e+1], st.session_state[key_order_af][idx_e]
+                                                    st.rerun()
+                                        with col_e_rm:
+                                            if st.button("❌", key=f"rm_{d_idx}_{b_idx}_{eid}", help="Quitar este ejercicio del bloque"):
+                                                st.session_state[key_order_af] = [x for x in st.session_state[key_order_af] if x != eid]
                                                 st.rerun()
 
-                                    ejs_bloque_info.append({"exerciseId": eid, "isPriority": es_prio, "series": s, "reps": r, "notes": n})
+                                        ejs_bloque_info.append({"exerciseId": eid, "isPriority": es_prio, "series": s, "reps": r, "notes": n})
 
                             bloques_dia.append({
                                 "blockTitle": b_nombre_completo,
