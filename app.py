@@ -1361,16 +1361,18 @@ if st.session_state.admin_mode:
             
             st.write("")
 
-            # Con una biblioteca grande, dibujar todos los campos editables a la
-            # vez hace que Streamlit tarde demasiado. La búsqueda y la paginación
-            # limitan el número de widgets sin ocultar el resto de ejercicios.
-            col_search_ej, col_cat_ej, col_page_ej = st.columns([3, 2, 1])
+            # Buscador y filtro de categoría. En el filtro, "EEII" y "EESS" muestran todos los
+            # ejercicios de esa categoría, y justo debajo van sus dos subcategorías por separado.
+            col_search_ej, col_cat_ej = st.columns([3, 2])
             search_exercise_library = col_search_ej.text_input(
                 "🔍 Buscar ejercicio", key="library_exercise_search",
                 placeholder="Escribe parte del nombre..."
             )
+            opciones_filtro_biblioteca = ["Todas", "CORE", "EEII", "EEII (3FE)", "EEII (H-H)", "EESS", "EESS (empuje)", "EESS (traccion)", "Estiramientos y movilidad", "Propiocepción"]
+            subcategorias_biblioteca = ("EEII (3FE)", "EEII (H-H)", "EESS (empuje)", "EESS (traccion)")
             category_filter_library = col_cat_ej.selectbox(
-                "Categoría", ["Todas"] + MACRO_CATEGORIAS,
+                "Categoría", opciones_filtro_biblioteca,
+                format_func=lambda x: f"↳ {x}" if x in subcategorias_biblioteca else x,
                 key="library_category_filter"
             )
 
@@ -1388,14 +1390,9 @@ if st.session_state.admin_mode:
                     or normalized_search in exercise.get("patientName", "").lower())
                 and (category_filter_library == "Todas" or belongs_to_macro(exercise.get("category", ""), category_filter_library))
             ]
-            page_size = 30
-            total_pages = max(1, (len(filtered_library_exercises) + page_size - 1) // page_size)
-            if st.session_state.get("library_page", 1) > total_pages:
-                st.session_state.library_page = 1
-            library_page = int(col_page_ej.number_input("Página", min_value=1, max_value=total_pages, value=1, step=1, key="library_page"))
-            first_exercise = (library_page - 1) * page_size
-            visible_library_exercises = filtered_library_exercises[first_exercise:first_exercise + page_size]
-            st.caption(f"Mostrando {len(visible_library_exercises)} de {len(filtered_library_exercises)} ejercicio(s) encontrados.")
+            # Se muestran todos los ejercicios que cumplan la búsqueda y el filtro, sin dividir en páginas.
+            visible_library_exercises = filtered_library_exercises
+            st.caption(f"Mostrando {len(visible_library_exercises)} de {total_ej} ejercicio(s).")
             
             with st.container():
                 btn_save = st.button("💾 Guardar Todos los Cambios", type="primary", use_container_width=True, key="save_all_exercises")
