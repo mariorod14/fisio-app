@@ -1441,8 +1441,8 @@ if st.session_state.admin_mode:
                 st.markdown("<div style='color:var(--green); font-weight:bold; font-size:16px; margin: 0 0 10px 0;'>➕ AÑADIR NUEVO EJERCICIO</div>", unsafe_allow_html=True)
                 
                 # Mismo orden que en el listado de abajo: nombre, comentario, nombre para el paciente, enlace,
-                # categoría y botón. El enlace se estrecha (3 → 2) para dejar sitio al comentario (1).
-                cn1, cn_comment, cn_alt, cn2, cn3, cn4 = st.columns([3, 1.0, 2.9, 2.0, 1.2, 1])
+                # categoría y botón. El enlace se estrecha (3 → 2) para dejar sitio al comentario, que ocupa lo justo para su botón.
+                cn1, cn_comment, cn_alt, cn2, cn3, cn4 = st.columns([3, 0.65, 2.9, 2.0, 1.55, 1])
                 with cn1:
                     new_n = st.text_input("new_n", placeholder="Nombre del ejercicio...", label_visibility="collapsed")
                 with cn_comment:
