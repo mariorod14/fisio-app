@@ -2393,13 +2393,6 @@ else:
         sesion_encontrada = next((p for p in plans if p.get("isActive", True) and access_code_matches(pin_ingresado, p.get("pin", ""))), None)
         programa_af_encontrado = next((pr for pr in programs_af if access_code_matches(pin_ingresado, pr.get("pin", ""))), None)
         
-        col_exit1, col_exit2 = st.columns([4, 1])
-        with col_exit2:
-            if st.button("🚪 Cambiar código", key="exit_pin_btn"):
-                st.session_state.logged_pin = None
-                st.query_params.clear()
-                st.rerun()
-
         if programa_af_encontrado:
             pr = programa_af_encontrado
             banner_af = f"""
