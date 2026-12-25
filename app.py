@@ -151,10 +151,52 @@ def _col_letter(n):
         letters = chr(65 + rem) + letters
     return letters
 
+def _buscar_cliente_gspread():
+    """
+    Localiza el cliente de gspread que hay dentro de la conexión de Streamlit. Según la versión de la
+    librería, ese cliente puede estar envuelto en otro objeto (por ejemplo GSheetsServiceAccountClient),
+    así que se busca el objeto que tenga el método open_by_url. Si no aparece, se crea uno nuevo con
+    las mismas credenciales que ya usa la app (secrets). Devuelve None si no es posible.
+    """
+    instancia = getattr(conn, "_instance", None)
+    if instancia is not None:
+        if hasattr(instancia, "open_by_url"):
+            return instancia
+        for nombre in ("client", "_client", "gc", "_gc", "gspread_client", "_gspread_client"):
+            candidato = getattr(instancia, nombre, None)
+            if candidato is not None and hasattr(candidato, "open_by_url"):
+                return candidato
+        try:
+            for candidato in vars(instancia).values():
+                if hasattr(candidato, "open_by_url"):
+                    return candidato
+        except Exception:
+            pass
+    try:
+        import gspread
+        info = dict(st.secrets["connections"]["gsheets"])
+        info.pop("spreadsheet", None)
+        return gspread.service_account_from_dict(info)
+    except Exception:
+        return None
+
+@st.cache_resource
+def get_gspread_client():
+    cliente = _buscar_cliente_gspread()
+    if cliente is None:
+        raise RuntimeError("No se pudo acceder al cliente de Google Sheets.")
+    return cliente
+
+def gspread_disponible():
+    try:
+        get_gspread_client()
+        return True
+    except Exception:
+        return False
+
 @st.cache_resource
 def get_ws(worksheet_name):
-    gc = conn._instance
-    sh = gc.open_by_url(SHEET_URL)
+    sh = get_gspread_client().open_by_url(SHEET_URL)
     return sh.worksheet(worksheet_name)
 
 @st.cache_data(ttl=300)
@@ -193,6 +235,45 @@ def _values_for_headers(row_dict, headers):
             valores.append(str(row_dict.get(_ALIAS_CABECERAS.get(str(header).strip().lower(), header), "")))
     return valores
 
+def _sync_rows_plan_b(worksheet_name, rows, columns, deleted_ids=None, id_column="id"):
+    """Plan B (si no hay acceso directo a gspread): lee la hoja con la conexión y la reescribe
+    conservando las filas y columnas que ya existían."""
+    df = conn.read(spreadsheet=SHEET_URL, worksheet=worksheet_name, ttl=0)
+    df = df.dropna(how="all") if df is not None else pd.DataFrame()
+    cols = [str(col) for col in df.columns if not str(col).startswith("Unnamed")]
+    if not cols:
+        cols = list(columns)
+    if id_column not in cols:
+        raise ValueError(f"La hoja '{worksheet_name}' no tiene una columna '{id_column}' en la primera fila.")
+
+    por_id, orden = {}, []
+    for _, r in df.iterrows():
+        fila = {col: clean_str(r.get(col, "")) for col in cols}
+        if fila.get(id_column):
+            if fila[id_column] not in por_id:
+                orden.append(fila[id_column])
+            por_id[fila[id_column]] = fila
+
+    for row in rows:
+        row_id = str(row.get(id_column, ""))
+        if not row_id:
+            raise ValueError(f"Falta el campo obligatorio '{id_column}' en {worksheet_name}.")
+        fila = dict(por_id.get(row_id, {col: "" for col in cols}))
+        for col, valor in zip(cols, _values_for_headers(row, cols)):
+            if col in row or _ALIAS_CABECERAS.get(col.strip().lower(), col) in row:
+                fila[col] = valor
+        if row_id not in por_id:
+            orden.append(row_id)
+        por_id[row_id] = fila
+
+    for borrado in {str(v) for v in (deleted_ids or set())}:
+        por_id.pop(borrado, None)
+
+    final = [por_id[i] for i in orden if i in por_id]
+    conn.update(spreadsheet=SHEET_URL, worksheet=worksheet_name, data=pd.DataFrame(final, columns=cols))
+    clear_data_cache()
+    return True
+
 def sync_rows_by_id(worksheet_name, rows, columns, deleted_ids=None, id_column="id"):
     """Sincroniza únicamente filas modificadas, nuevas o borradas explícitamente.
 
@@ -204,6 +285,9 @@ def sync_rows_by_id(worksheet_name, rows, columns, deleted_ids=None, id_column="
         st.error("❌ Guardado bloqueado por seguridad: no se pudieron cargar todos los datos de Google Sheets.")
         return False
     try:
+        if not gspread_disponible():
+            return _sync_rows_plan_b(worksheet_name, rows, columns, deleted_ids, id_column)
+
         ws = get_ws(worksheet_name)
         values = ws.get_all_values()
 
@@ -289,7 +373,7 @@ def atomic_upsert_row_by_dict(worksheet_name, key_column, key_value, row_dict, d
 
         if fila_encontrada:
             rango = f"A{fila_encontrada}:{_col_letter(len(headers))}{fila_encontrada}"
-            ws.update(rango, [values])
+            ws.batch_update([{"range": rango, "values": [values]}], value_input_option="USER_ENTERED")
         else:
             ws.append_row(values, value_input_option="USER_ENTERED")
         return True
