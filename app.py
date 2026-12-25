@@ -1440,9 +1440,24 @@ if st.session_state.admin_mode:
             with st.form("form_añadir_ejercicio", clear_on_submit=True):
                 st.markdown("<div style='color:var(--green); font-weight:bold; font-size:16px; margin: 0 0 10px 0;'>➕ AÑADIR NUEVO EJERCICIO</div>", unsafe_allow_html=True)
                 
-                cn1, cn_alt, cn2, cn3, cn4 = st.columns([3, 2.9, 3, 1.2, 1])
+                # Mismo orden que en el listado de abajo: nombre, comentario, nombre para el paciente, enlace,
+                # categoría y botón. El enlace se estrecha (3 → 2) para dejar sitio al comentario (1).
+                cn1, cn_comment, cn_alt, cn2, cn3, cn4 = st.columns([3, 1.0, 2.9, 2.0, 1.2, 1])
                 with cn1:
                     new_n = st.text_input("new_n", placeholder="Nombre del ejercicio...", label_visibility="collapsed")
+                with cn_comment:
+                    with st.popover("📝", help="Añadir un comentario asociado a este ejercicio"):
+                        st.markdown("".join(linea.strip() for linea in """
+                            <div style="position:relative; background:#fffef7; border:2px solid #13765d; border-radius:20px 20px 20px 7px; padding:14px 17px 15px 17px; margin:0 0 12px 0; color:#103d33; font-size:13px; line-height:1.5; box-shadow:0 5px 15px rgba(16,61,51,.12);">
+                            <div style="font-size:15px; font-weight:800; color:#13765d; margin-bottom:5px;">📝 Comentario del ejercicio</div>
+                            <div>Este texto aparecerá automáticamente en <strong>Notas</strong> al añadir este ejercicio a una sesión clínica o a un programa de AF.</div>
+                            </div>
+                            <div style="width:0; height:0; border-top:12px solid #13765d; border-right:12px solid transparent; margin:-12px 0 10px 18px;"></div>
+                        """.splitlines()), unsafe_allow_html=True)
+                        new_default_note = st.text_area(
+                            "Comentario", key="new_default_note", height=130,
+                            placeholder="Ej: Mantén la rodilla alineada...", label_visibility="collapsed"
+                        )
                 with cn_alt:
                     new_pn = st.text_input("new_pn", placeholder="Nombre para el paciente (opcional)...", label_visibility="collapsed")
                 with cn2:
@@ -1460,7 +1475,7 @@ if st.session_state.admin_mode:
                             "patientName": new_pn.strip(),
                             "videoUrl": new_u.strip(),
                             "category": new_c,
-                            "defaultNote": ""
+                            "defaultNote": new_default_note.strip()
                         })
                         save_exercises(exercises)
                         st.success("¡Ejercicio añadido a la base de datos!")
